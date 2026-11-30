@@ -350,11 +350,21 @@ export async function getSaleFilters(req, res) {
     };
     people.forEach((p) => add(p.group, p._id));
     groups.forEach((g) => { add(g._id, g.head); (g.members || []).forEach((m) => add(g._id, m)); });
+    // divisionDrugs: when sales are entered for an employee, show every drug of their division,
+    // not only their own group's (a group often has just a few drugs assigned)
+    const secOf = (g) => (g.section ? String(g.section) : sectionOf.get(String(g._id)) || null);
+    const divDrugs = new Map();
+    groups.forEach((g) => {
+      const sec = secOf(g);
+      if (!sec) return;
+      if (!divDrugs.has(sec)) divDrugs.set(sec, new Set());
+      (g.drugs || []).forEach((d) => divDrugs.get(sec).add(String(d)));
+    });
     const outGroups = groups.filter((g) => byGroup.has(String(g._id))).map((g) => ({
       id: String(g._id), name: g.name,
       section: g.section ? String(g.section) : sectionOf.get(String(g._id)) || null,
       employees: [...byGroup.get(String(g._id))],
-      drugs: (g.drugs || []).map(String),
+      drugs: divDrugs.has(secOf(g)) ? [...divDrugs.get(secOf(g))] : (g.drugs || []).map(String),
     }));
     const used = new Set(outGroups.map((g) => g.section).filter(Boolean));
     res.json({
