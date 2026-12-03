@@ -8,6 +8,9 @@ import { syncIssuedBudgetSafe, monthOfDate } from "../../utils/budgetSync.js";
 import DoctorEntryItem from "../../models/DoctorEntryItem.js";
 import "../../models/Drug.js";
 
+// budgetKind: budgets without a doctor
+const KIND_LABEL = { conference: "კონფერენცია", sample: "ნიმუში", other: "სხვადასხვა" };
+
 // fromEntries: amounts the budget row shows, worked out from what the rep
 // entered on "Prescription entry" for that employee + doctor + month:
 //   prescription = Σ prescriptions × drug price
@@ -65,9 +68,11 @@ export async function getAllBudgets(req, res) {
         Doctor.find(nameSearchFilter(search, ["firstName", "lastName", "uniqueNumber"])).distinct("_id"),
         Employee.find(nameSearchFilter(search, ["firstName", "lastName"])).distinct("_id"),
       ]);
+      const kinds = Object.entries(KIND_LABEL).filter(([k, label]) => regex.test(label) || regex.test(k)).map(([k]) => k);
       filter.$or = [
         { doctor: { $in: matchingDoctors } },
         { employee: { $in: matchingEmployees } },
+        ...(kinds.length ? [{ kind: { $in: kinds } }] : []),
       ];
     }
 
@@ -108,7 +113,8 @@ export async function getAllBudgets(req, res) {
     const rows = docs.map((d) => ({
       _id: d._id,
       date: d.date,
-      doctorName: d.doctor?.name || "—",
+      kind: d.kind || "doctor",
+      doctorName: KIND_LABEL[d.kind] || d.doctor?.name || "—",
       doctorIsBudgeted: !!d.doctor?.isBudgeted,
       profileName: d.doctor?.profile?.name || "—",
       uniqueNumber: d.doctor?.uniqueNumber || "—",

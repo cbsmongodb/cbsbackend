@@ -13,6 +13,18 @@ import { getScopeEmployeeIds, applyEmployeeScope, canSeeEmployee } from "../../u
 
 const OTHER_DIVISION = { error: "ეს ბიუჯეტი სხვა დივიზიონს ეკუთვნის" };
 
+// budgetKind: conference / sample / other budgets have no doctor
+const KINDS = ["doctor", "conference", "sample", "other"];
+const KIND_LABEL = { conference: "კონფერენცია", sample: "ნიმუში", other: "სხვადასხვა" };
+function normalizeKind(body) {
+  const kind = KINDS.includes(body.kind) ? body.kind : "doctor";
+  if (kind === "doctor") return { ...body, kind };
+  return {
+    ...body, kind, doctor: null,
+    prescriptionAmt: 0, payableAmt: 0, targetAmount: 0, salesAmount: 0, advanceAmount: 0,
+  };
+}
+
 // doctorBalance: the doctor's balance carried in from earlier months
 // (this doctor + this employee, budgets from October 2026 on):
 //   + what we paid the doctor  − what the prescriptions accrued
@@ -88,11 +100,12 @@ export async function createBudget(req, res) {
     if (!(await canSeeEmployee(req.employee, req.body.employee))) {
       return res.status(403).json(OTHER_DIVISION);
     }
-    const orgFields = await resolveOrgFields(req.body.employee);
-    const budget = await Budget.create({ ...req.body, ...orgFields });
+    const body = normalizeKind(req.body);
+    const orgFields = await resolveOrgFields(body.employee);
+    const budget = await Budget.create({ ...body, ...orgFields });
 
     // Rails also flips doctor.isBudgeted = true on save
-    await Doctor.findByIdAndUpdate(req.body.doctor, { isBudgeted: true });
+    if (body.doctor) await Doctor.findByIdAndUpdate(body.doctor, { isBudgeted: true });
     await syncIssuedBudgetSafe(budget);
 
     const populated = await budget.populate(POPULATE);
@@ -118,10 +131,11 @@ export async function updateBudget(req, res) {
 
     // employee shouldn't normally change on update, but re-resolve org
     // fields in case it does
-    const orgFields = req.body.employee ? await resolveOrgFields(req.body.employee) : {};
+    const body = "kind" in req.body ? normalizeKind(req.body) : req.body;
+    const orgFields = body.employee ? await resolveOrgFields(body.employee) : {};
     const budget = await Budget.findByIdAndUpdate(
       req.params.id,
-      { ...req.body, ...orgFields },
+      { ...body, ...orgFields },
       { new: true, runValidators: true }
     ).populate(POPULATE);
     if (!budget) return res.status(404).json({ error: "Budget not found" });
@@ -195,7 +209,7 @@ export async function getBudgetAllotment(req, res) {
     if (people) filter.employee = { $in: people };
 
     const docs = await Budget.find(filter)
-      .select("date employee doctor paidAmount payableAmt salesAmount targetAmount isActive")
+      .select("date employee doctor kind paidAmount payableAmt salesAmount targetAmount isActive")
       .populate("doctor", "firstName lastName uniqueNumber")
       .populate("employee", "firstName lastName")
       .sort({ date: -1 })
@@ -222,6 +236,7 @@ export async function getBudgetAllotment(req, res) {
     }
     const r2 = (n) => Math.round((n || 0) * 100) / 100;
     const balanceOf = (d) => {
+      if (!d.doctor) return 0; // conference / sample / other: no doctor, no doctor balance
       const own = (d.paidAmount || 0) - (d.payableAmt || 0);
       if (!d.date || new Date(d.date) < BAL_FROM) return r2(own);
       const upTo = new Date(d.date).getTime();
@@ -233,14 +248,15 @@ export async function getBudgetAllotment(req, res) {
       _id: d._id,
       date: d.date,
       employeeName: d.employee ? `${d.employee.firstName || ""} ${d.employee.lastName || ""}`.trim() : "—",
-      doctorName: d.doctor?.name || (d.doctor ? `${d.doctor.firstName || ""} ${d.doctor.lastName || ""}`.trim() : "—"),
+      kind: d.kind || "doctor",
+      doctorName: KIND_LABEL[d.kind] || d.doctor?.name || (d.doctor ? `${d.doctor.firstName || ""} ${d.doctor.lastName || ""}`.trim() : "—"),
       doctorUniqueNumber: d.doctor?.uniqueNumber || "—",
       paidAmount: r2(d.paidAmount),
       salesAmount: r2(d.salesAmount),
       targetAmount: r2(d.targetAmount),
       balance: balanceOf(d),
       isActive: d.isActive !== false,
-      pair: pairKey(d.employee, d.doctor),
+      pair: d.doctor ? pairKey(d.employee, d.doctor) : `kind|${d._id}`,
     }));
 
     // totals: active budgets only; balance = each doctor's balance at the month's end

@@ -308,7 +308,7 @@ export async function getFinanceDetails(req, res) {
       .populate("doctor", "firstName lastName").populate("employee", "firstName lastName").lean();
     const paidByPair = new Map();
     budgets.forEach((b) => {
-      if (b.isActive === false) return;
+      if (b.isActive === false || !b.doctor) return; // conference / sample / other aren't doctor payments
       const k = `${b.employee?._id}|${b.doctor?._id}`;
       paidByPair.set(k, (paidByPair.get(k) || 0) + (b.paidAmount || 0));
     });

@@ -3,7 +3,23 @@ import mongoose from "mongoose";
 const budgetSchema = new mongoose.Schema(
   {
     employee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", required: true },
-    doctor: { type: mongoose.Schema.Types.ObjectId, ref: "Doctor", required: true },
+    // budgetKind: "doctor" = a normal budget for one doctor.
+    // conference / sample / other = a budget on the employee with NO doctor.
+    kind: { type: String, enum: ["doctor", "conference", "sample", "other"], default: "doctor" },
+    doctor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Doctor",
+      default: null,
+      required: [function () {
+        // on findByIdAndUpdate "this" is the query, not the budget
+        if (this instanceof mongoose.Query) {
+          const u = this.getUpdate() || {};
+          const k = u.kind ?? u.$set?.kind;
+          return !k || k === "doctor";
+        }
+        return !this.kind || this.kind === "doctor";
+      }, "doctor is required"],
+    },
     date: Date,
     isActive: { type: Boolean, default: true },
 
