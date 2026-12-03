@@ -7,6 +7,11 @@ import "../../models/Employee.js";
 import { georgiaToday } from "../../utils/expenses.js";
 import { getScopeEmployeeIds, canSeeEmployee } from "../../utils/groupVisibility.js";
 
+// only Lizi can correct amounts — everyone else just sees the corrected numbers
+const EDITOR_EMAIL = "lbogveradze12@gmail.com";
+const isEditor = (req) => req.employee?.email?.toLowerCase() === EDITOR_EMAIL;
+const NOT_EDITOR = { error: "თანხის რედაქტირება მხოლოდ ლიზის შეუძლია" };
+
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 function parseMonth(s) {
@@ -44,7 +49,7 @@ export async function listEdits(req, res) {
     const scope = await getScopeEmployeeIds(req.employee);
     if (scope) filter.employee = { $in: scope };
     const rows = await ReimbursementEdit.find(filter).populate("editedBy", "firstName lastName").lean();
-    res.json({ month: req.query.month, closed: isClosed(ym), edits: rows.map(shape) });
+    res.json({ month: req.query.month, closed: isClosed(ym), canEdit: isClosed(ym) && isEditor(req), edits: rows.map(shape) });
   } catch (err) {
     console.error("listEdits failed:", err);
     res.status(500).json({ error: "Server error" });
@@ -53,6 +58,7 @@ export async function listEdits(req, res) {
 
 export async function saveEdit(req, res) {
   try {
+    if (!isEditor(req)) return res.status(403).json(NOT_EDITOR);
     const { employee, month, amount, original, note } = req.body || {};
     const ym = parseMonth(month);
     if (!employee || !ym) return res.status(400).json({ error: "employee and month are required" });
@@ -83,6 +89,7 @@ export async function saveEdit(req, res) {
 
 export async function deleteEdit(req, res) {
   try {
+    if (!isEditor(req)) return res.status(403).json(NOT_EDITOR);
     const ym = parseMonth(req.query.month);
     if (!ym) return res.status(400).json({ error: "month=YYYY-MM is required" });
     if (!isClosed(ym)) return res.status(400).json({ error: "მხოლოდ დახურული თვის რედაქტირება შეიძლება" });
