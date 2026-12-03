@@ -11,6 +11,7 @@ import "../../models/Hospital.js";
 import "../../models/Region.js";
 import { MONTHS_EN } from "../../utils/expenses.js";
 import { applyFixedToSums } from "../../utils/fixedTariffs.js";
+import { editsOfMonth } from "./reimbursementEdits.controller.js";
 import { getScopeEmployeeIds } from "../../utils/groupVisibility.js";
 import { divisionEmployeeIds } from "./reports.controller.js";
 
@@ -124,6 +125,13 @@ export async function exportExpensesWorkbook(req, res) {
 
     // fixed tariff people: months × their monthly amount, not visit days
     await applyFixedToSums(sums, { from: dayStart(from), to: dayEnd(to), allow: (id) => !ids || ids.includes(id) });
+
+    // reimbEdit: one whole month -> hand-corrected amounts replace the calculated ones
+    const lastDay = new Date(Date.UTC(+from.slice(0, 4), +from.slice(5, 7), 0)).getUTCDate();
+    if (from.slice(0, 7) === to.slice(0, 7) && from.slice(8) === "01" && +to.slice(8) === lastDay) {
+      const edits = await editsOfMonth(+from.slice(0, 4), +from.slice(5, 7));
+      for (const [id, amount] of edits) if (!ids || ids.includes(id)) sums.set(id, amount);
+    }
 
     // names, REG and order as in the Expenses workbook of that year
     const year = +to.slice(0, 4);
