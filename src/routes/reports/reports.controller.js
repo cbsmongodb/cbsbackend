@@ -10,6 +10,7 @@ import DoctorEntryItem from "../../models/DoctorEntryItem.js";
 import { sendAsExcel } from "../../utils/excel.js";
 import { getReimbursementOrderIndex } from "../../utils/reimbursementOrder.js";
 import { getScopeEmployeeIds } from "../../utils/groupVisibility.js";
+import { applyFixedToRows } from "../../utils/fixedTariffs.js";
 import { peopleOf, filtersFor, narrowTo } from "../../utils/divisionFilters.js";
 
 // GET /api/reports/efficiency/filters -> divisions / groups this user may see
@@ -193,7 +194,9 @@ export async function getReimbursementReport(req, res) {
       });
     });
 
-    const result = [...seen.values()].sort((a, b) => new Date(b.date) - new Date(a.date));
+    // fixed tariff people: one row per month with their amount instead of the visit days
+    const withFixed = await applyFixedToRows([...seen.values()], { from: filter.period.$gte, to: filter.period.$lte, performer: filter.performer });
+    const result = withFixed.sort((a, b) => new Date(b.date) - new Date(a.date));
     res.json(result);
   } catch (err) {
     console.error("getReimbursementReport failed:", err);
@@ -251,13 +254,15 @@ export async function exportReimbursementReport(req, res) {
 
       seen.set(key, {
         date: plan.period,
+        employeeId: empId,
         employeeName,
         regionName: plan.hospital.region.name,
         amount: plan.hospital.region.reimbursementAmt || 0,
       });
     });
 
-    const rows = [...seen.values()].sort((a, b) => {
+    const withFixed = await applyFixedToRows([...seen.values()], { from: filter.period.$gte, to: filter.period.$lte, performer: filter.performer });
+    const rows = withFixed.sort((a, b) => {
       const orderA = getReimbursementOrderIndex(a.employeeName);
       const orderB = getReimbursementOrderIndex(b.employeeName);
       if (orderA !== orderB) return orderA - orderB;

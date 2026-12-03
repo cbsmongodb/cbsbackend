@@ -7,6 +7,7 @@ import "../models/Region.js";
 import Employee from "../models/Employee.js";
 import ExpenseRow from "../models/ExpenseRow.js";
 import ExpenseMonth from "../models/ExpenseMonth.js";
+import { applyFixedToSums } from "./fixedTariffs.js";
 
 export const MONTHS_EN = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
 
@@ -45,6 +46,7 @@ export async function computeMonthAmounts(year, month) {
     seen.add(key);
     sums.set(emp, (sums.get(emp) || 0) + (p.hospital.region.reimbursementAmt || 0));
   }
+  await applyFixedToSums(sums, { from, to }); // fixed tariff people: their monthly amount
   for (const [k, v] of sums) sums.set(k, Math.round(v * 100) / 100);
   return sums;
 }

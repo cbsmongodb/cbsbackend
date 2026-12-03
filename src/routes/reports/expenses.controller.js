@@ -10,6 +10,7 @@ import Employee from "../../models/Employee.js";
 import "../../models/Hospital.js";
 import "../../models/Region.js";
 import { MONTHS_EN } from "../../utils/expenses.js";
+import { applyFixedToSums } from "../../utils/fixedTariffs.js";
 import { getScopeEmployeeIds } from "../../utils/groupVisibility.js";
 import { divisionEmployeeIds } from "./reports.controller.js";
 
@@ -120,6 +121,9 @@ export async function exportExpensesWorkbook(req, res) {
       seen.add(key);
       sums.set(emp, (sums.get(emp) || 0) + (p.hospital.region.reimbursementAmt || 0));
     }
+
+    // fixed tariff people: months × their monthly amount, not visit days
+    await applyFixedToSums(sums, { from: dayStart(from), to: dayEnd(to), allow: (id) => !ids || ids.includes(id) });
 
     // names, REG and order as in the Expenses workbook of that year
     const year = +to.slice(0, 4);

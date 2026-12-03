@@ -62,6 +62,7 @@ import leaveRequestRoutes from "./routes/leaves/leaveRequests.routes.js";
 import dashboardRoutes from "./routes/dashboard/dashboard.routes.js";
 import notificationsRoutes from "./routes/notifications/notifications.routes.js";
 import { planConfigRoutes } from "./routes/config/config.routes.js";
+import fixedTariffRoutes from "./routes/admin/fixedTariffs.routes.js";
 
 export function createApp(io) {
   const app = express();
@@ -118,6 +119,8 @@ app.use(
   app.use("/api/admin/sections", requirePermissionExceptRead("sections"), sectionRoutes);
   app.use("/api/admin/groups", requirePermissionExceptRead("groups"), groupRoutes);
   app.use("/api/admin/regions", requirePermission("regions"), regionRoutes);
+  // fixedTariff: monthly fixed travel money per person (shown on the Regions page)
+  app.use("/api/admin/fixed-tariffs", requirePermission("regions"), fixedTariffRoutes);
 
   app.use("/api/doctors", requirePermissionExceptRead("doctors"), doctorsRoutes);
   app.use("/api/doctor-categories", requirePermission("doctor_categories"), doctorCategoryRoutes);
