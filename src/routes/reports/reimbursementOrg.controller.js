@@ -10,7 +10,7 @@ export async function getReimbursementOrg(req, res) {
   try {
     const [sections, groups, members] = await Promise.all([
       Section.find({}).select("name head").sort({ name: 1 }).lean(),
-      Group.find({}).select("name section head").sort({ name: 1 }).lean(),
+      Group.find({}).select("name section head members").sort({ name: 1 }).lean(),
       Employee.find({ group: { $ne: null } }).select("group").lean(),
     ]);
     const id = (v) => (v ? String(v._id || v) : "");
@@ -46,6 +46,8 @@ export async function getReimbursementOrg(req, res) {
       if (!g) continue;
       put(String(e._id), { block: where(g), group: String(g._id), groupName: g.name, rank: id(g.head) === String(e._id) ? 1 : 2 });
     }
+    // fallback: people whose Employee.group is empty but who are listed in a group's members
+    for (const g of groups) for (const m of g.members || []) put(id(m), { block: where(g), group: String(g._id), groupName: g.name, rank: 2 });
     for (const p of Object.values(people)) p.groupOrder = p.group ? groupOrder.get(p.group) : -1;
 
     res.json({
