@@ -626,7 +626,9 @@ export async function getListingPage(req, res) {
       DoctorEntryItem.countDocuments(filter),
       DoctorEntryItem.aggregate([
         { $match: filter },
-        { $group: { _id: null, prescription: { $sum: "$prescription" }, totalBudget: { $sum: "$totalBudget" }, issuedBudget: { $sum: "$issuedBudget" }, plannedBudget: { $sum: "$plannedBudget" }, difference: { $sum: "$difference" }, doctors: { $addToSet: "$doctor" }, employees: { $addToSet: "$employee" } } },
+        // the issued budget is paid to the DOCTOR once; the same number sits on every drug row -> count it once per doctor
+        { $group: { _id: { e: "$employee", d: "$doctor", p: "$period" }, prescription: { $sum: "$prescription" }, totalBudget: { $sum: "$totalBudget" }, issuedBudget: { $max: "$issuedBudget" }, plannedBudget: { $max: "$plannedBudget" }, difference: { $first: "$difference" } } },
+        { $group: { _id: null, prescription: { $sum: "$prescription" }, totalBudget: { $sum: "$totalBudget" }, issuedBudget: { $sum: "$issuedBudget" }, plannedBudget: { $sum: "$plannedBudget" }, difference: { $sum: "$difference" }, doctors: { $addToSet: "$_id.d" }, employees: { $addToSet: "$_id.e" } } },
         { $project: { _id: 0, prescription: 1, totalBudget: 1, issuedBudget: 1, plannedBudget: 1, difference: 1, doctors: { $size: "$doctors" }, employees: { $size: "$employees" } } },
       ]),
       DoctorEntryItem.find(filter)
