@@ -425,7 +425,7 @@ export async function getAnalytics(req, res) {
     const bRange = { $gte: new Date(+fromDate - H12), $lte: toDate };
     const visibleDoctors = [...new Set([...entryRows.values(), ...legacyRows].map((r) => r.doctor))];
     const [budgetsMine, budgetsOnVisible] = await Promise.all([
-      Budget.find({ ...who, isActive: { $ne: false }, date: bRange }).select("employee doctor date paidAmount advanceAmount").lean(),
+      Budget.find({ ...who, isActive: { $ne: false }, date: bRange }).select("employee doctor kind date paidAmount advanceAmount").lean(),
       visibleDoctors.length
         ? Budget.find({ doctor: { $in: visibleDoctors }, isActive: { $ne: false }, date: bRange }).select("employee doctor date paidAmount advanceAmount").lean()
         : [],
@@ -516,18 +516,30 @@ export async function getAnalytics(req, res) {
       budgetRows.set(k, { key: `budget-${k}`, source: "budget", why, employee: e, doctor: d, date: b.date });
     }
 
+    // conference / sample / other budgets have no doctor: one row per employee + kind + month
+    const KIND_LABEL = { conference: "★ კონფერენცია", sample: "★ ნიმუში", other: "★ სხვადასხვა" };
+    const kindRows = new Map();
+    for (const b of budgetsMine) {
+      if (b.doctor || !KIND_LABEL[b.kind] || !b.employee || !b.date) continue;
+      const k = `${b.employee}|${b.kind}|${ymOf(b.date)}`;
+      const e = kindRows.get(k) || { key: `kind-${k}`, source: "kind", kind: b.kind, employee: String(b.employee), doctor: null, date: b.date, paid: 0, delta: 0 };
+      e.paid += b.paidAmount || 0;
+      e.delta += b.advanceAmount || 0;
+      kindRows.set(k, e);
+    }
+
     // ---- names, sort, page ----
-    const all = [...entryRows.values(), ...legacyRows, ...budgetRows.values()];
+    const all = [...entryRows.values(), ...legacyRows, ...budgetRows.values(), ...kindRows.values()];
     const [emps, docs] = await Promise.all([
       Employee.find({ _id: { $in: [...new Set(all.map((r) => r.employee))] } }).select("firstName lastName").lean(),
-      Doctor.find({ _id: { $in: [...new Set(all.map((r) => r.doctor))] } }).select("firstName lastName isBudgeted").lean(),
+      Doctor.find({ _id: { $in: [...new Set(all.map((r) => r.doctor).filter(Boolean))] } }).select("firstName lastName isBudgeted").lean(),
     ]);
     const empById = new Map(emps.map((e) => [String(e._id), e]));
     const docById = new Map(docs.map((d) => [String(d._id), d]));
     const nameOf = (x) => (x ? x.name || [x.firstName, x.lastName].filter(Boolean).join(" ") : "—");
     all.forEach((r) => {
       r.employeeName = nameOf(empById.get(r.employee));
-      r.doctorName = nameOf(docById.get(r.doctor));
+      r.doctorName = r.source === "kind" ? KIND_LABEL[r.kind] : nameOf(docById.get(r.doctor));
       r.doctorIsBudgeted = !!docById.get(r.doctor)?.isBudgeted;
     });
     all.sort(
@@ -544,8 +556,8 @@ export async function getAnalytics(req, res) {
     // ---- numbers for this page only ----
     const pageLegacy = pageRows.filter((r) => r.source === "legacy");
     const [visits, paid, legacyTargets, legacyStats] = await Promise.all([
-      visitsByPairMonth(pageRows),
-      budgetsByPairMonth(pageRows),
+      visitsByPairMonth(pageRows.filter((r) => r.source !== "kind")),
+      budgetsByPairMonth(pageRows.filter((r) => r.source !== "kind")),
       pageLegacy.length
         ? MedicineTarget.find({ medicineTargatableType: "DoctorTarget", medicineTargatableId: { $in: pageLegacy.map((r) => r._id) } })
             .select("medicineTargatableId totalNoOfBoxes drug").populate("drug", "price").lean()
@@ -579,6 +591,9 @@ export async function getAnalytics(req, res) {
       };
       if (r.source === "entry") {
         return { ...base, ...statsFromEntryItems(r.items, drugById), paidAmount: r2(b?.paid), deltaAmount: r2(b?.delta) };
+      }
+      if (r.source === "kind") {
+        return { ...base, visits: 0, ...statsFromEntryItems([], drugById), paidAmount: r2(r.paid), deltaAmount: r2(r.delta), budgetKind: r.kind };
       }
       if (r.source === "budget") {
         return { ...base, ...statsFromEntryItems([], drugById), paidAmount: r2(b?.paid), deltaAmount: r2(b?.delta), noPrescription: r.why !== "multipleReps", multipleReps: r.why === "multipleReps" };
