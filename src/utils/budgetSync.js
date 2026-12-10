@@ -12,6 +12,11 @@ import { recalculateForPeriod } from "../routes/sales/doctorEntryItems.controlle
 const H = 3600 * 1000;
 const r2 = (n) => Math.round((n || 0) * 100) / 100;
 
+// From this month on the "issued budget" is ALWAYS the Budgets page sum (same as Analytics).
+// Older months (before budgets were entered on the Budgets page) keep their hand-typed numbers.
+export const FROM_BUDGETS_SINCE = { y: 2026, m: 8 }; // m = 0..11 -> 8 = September 2026
+export const isBudgetMonth = ({ y, m }) => y * 12 + m >= FROM_BUDGETS_SINCE.y * 12 + FROM_BUDGETS_SINCE.m;
+
 // Georgian month (UTC+4) a date falls in -> { y, m } (m = 0..11)
 export function monthOfDate(date) {
   const d = new Date(new Date(date).getTime() + 4 * H);
@@ -46,7 +51,10 @@ export async function syncIssuedBudget(employee, doctor, date) {
   const sum = sums[String(doctor)] || 0;
   const items = await DoctorEntryItem.find({ employee, doctor, period: periodWindow(ym) })
     .select("issuedBudget issuedBudgetSource period").lean();
-  const auto = items.filter((i) => i.issuedBudgetSource === "budget" || (!i.issuedBudgetSource && !i.issuedBudget));
+  // from September 2026: always the Budgets page; older months keep hand-typed numbers
+  const auto = isBudgetMonth(ym)
+    ? items
+    : items.filter((i) => i.issuedBudgetSource === "budget" || (!i.issuedBudgetSource && !i.issuedBudget));
   if (!auto.length) return;
   await DoctorEntryItem.updateMany(
     { _id: { $in: auto.map((i) => i._id) } },

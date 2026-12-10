@@ -7,7 +7,7 @@ import EmployeeSale from "../../models/EmployeeSale.js";
 import MedicineTarget from "../../models/MedicineTarget.js";
 import DrugBonus from "../../models/DrugBonus.js";
 import Drug from "../../models/Drug.js";
-import { budgetSumsByDoctor } from "../../utils/budgetSync.js";
+import { budgetSumsByDoctor, isBudgetMonth } from "../../utils/budgetSync.js";
 import { getScopeEmployeeIds, canSeeEmployee } from "../../utils/groupVisibility.js";
 import mongoose from "mongoose";
 import Doctor from "../../models/Doctor.js";
@@ -270,8 +270,12 @@ export async function submitEntries(req, res) {
     const issuedFor = (entry) => {
       const fromBudgets = budgetSums[String(entry.doctorId)] || 0;
       const old = existingIssued.get(String(entry.doctorId));
+      // from September 2026: always the Budgets page (same as Analytics), never a typed number
+      if (isBudgetMonth({ y: periodDate.getFullYear(), m: periodDate.getMonth() })) {
+        return { issuedBudget: fromBudgets, issuedBudgetSource: "budget" };
+      }
+      // older months: a number typed earlier stays
       const typedEarlier = old && old.issuedBudget && old.issuedBudgetSource !== "budget";
-      // same value on every drug line of the doctor (a newly added drug too)
       if (typedEarlier) return { issuedBudget: old.issuedBudget, issuedBudgetSource: "manual" };
       if (fromBudgets) return { issuedBudget: fromBudgets, issuedBudgetSource: "budget" };
       return { issuedBudget: 0 };
